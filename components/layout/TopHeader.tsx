@@ -65,6 +65,7 @@ export function TopHeader() {
   async function handleLogout() {
     setLoggingOut(true);
     try {
+      window.sessionStorage.removeItem('grace_auth_session_v1');
       const keys = [
         'grace_solar_live_workspace_v8',
         'grace_cloud_seeded_merge_v1',

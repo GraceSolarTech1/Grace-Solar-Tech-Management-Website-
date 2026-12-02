@@ -40,6 +40,14 @@ function LoginContent() {
         ok?: boolean;
         error?: string;
         redirectTo?: string;
+        user?: {
+          userId: string;
+          email: string;
+          name: string;
+          role: string;
+          loginRoleLabel?: string;
+          assignedBranch: string;
+        };
       };
       if (!res.ok || !data.ok) {
         setErrorMessage(data.error || 'Invalid email address or password.');
@@ -47,12 +55,27 @@ function LoginContent() {
         return;
       }
 
+      if (data.user) {
+        try {
+          window.sessionStorage.setItem(
+            'grace_auth_session_v1',
+            JSON.stringify({
+              ...data.user,
+              googleAuthenticated: false,
+              otpVerified: true,
+              authMode: 'password',
+            })
+          );
+        } catch {
+          // Ignore sessionStorage restrictions
+        }
+      }
+
       const safeNext =
         nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
           ? nextParam
           : data.redirectTo || '/home';
       router.push(safeNext);
-      router.refresh();
     } catch {
       setErrorMessage('Unable to sign in right now. Please try again.');
       setLoading(false);

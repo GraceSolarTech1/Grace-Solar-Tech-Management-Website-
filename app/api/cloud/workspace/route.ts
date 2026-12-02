@@ -4,6 +4,7 @@ import {
   isCloudStorageConfigured,
   mutateCloudWorkspace,
   readCloudWorkspace,
+  readCloudWorkspaceRevision,
   scopeWorkspaceForActor,
 } from '@/lib/cloud/supabase-cloud';
 import type {
@@ -41,19 +42,30 @@ export async function GET(request: Request) {
     const actor = buildActor(session);
     const { searchParams } = new URL(request.url);
     const sinceRevParam = Number(searchParams.get('sinceRevision') || '0');
+
+    if (sinceRevParam > 0) {
+      const latestRev = await readCloudWorkspaceRevision();
+      if (latestRev !== null && latestRev <= sinceRevParam) {
+        return NextResponse.json(
+          { ok: true, unchanged: true, revision: latestRev, session },
+          { headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+    }
+
     const rawWorkspace = await readCloudWorkspace();
     const revision = rawWorkspace.revision || 1;
 
     if (sinceRevParam > 0 && revision <= sinceRevParam) {
       return NextResponse.json(
-        { ok: true, unchanged: true, revision },
+        { ok: true, unchanged: true, revision, session },
         { headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
     const workspace = scopeWorkspaceForActor(rawWorkspace, actor);
     return NextResponse.json(
-      { ok: true, unchanged: false, revision, workspace },
+      { ok: true, unchanged: false, revision, session, workspace },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {

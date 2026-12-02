@@ -137,7 +137,7 @@ function DataBackupContent() {
     };
     window.addEventListener('grace-cloud-updated', syncListener);
     window.addEventListener('focus', syncListener);
-    const interval = window.setInterval(syncListener, 12000);
+    const interval = window.setInterval(syncListener, 30000);
     return () => {
       window.removeEventListener('grace-cloud-updated', syncListener);
       window.removeEventListener('focus', syncListener);

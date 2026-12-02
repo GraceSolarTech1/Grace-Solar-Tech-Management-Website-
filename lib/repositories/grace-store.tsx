@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -48,11 +49,23 @@ import { subscribeToCloudSyncPulse } from '../cloud/realtime-sync';
 const STORAGE_KEY = 'grace_solar_live_workspace_v8';
 const CLOUD_MERGE_FLAG_KEY = 'grace_cloud_seeded_merge_v1';
 const SESSION_USER_KEY = 'grace_solar_session_user_v1';
+const SESSION_CACHE_KEY = 'grace_auth_session_v1';
 const DRAFT_CACHE_KEYS = {
   quotations: 'grace_solar_quotation_drafts_v1',
   invoices: 'grace_solar_invoice_drafts_v1',
   annexures: 'grace_solar_annexure_drafts_v1',
 } as const;
+
+function scheduleLocalCacheWrite(key: string, value: unknown): void {
+  if (typeof window === 'undefined') return;
+  window.setTimeout(() => {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, 0);
+}
 
 export type CloudSyncStatus = 'connecting' | 'synced' | 'syncing' | 'error';
 
@@ -191,12 +204,30 @@ function syncCloudDraftsToLocalCache(drafts?: {
 }
 
 export function GraceStoreProvider({
-  session,
+  session: initialSession = null,
   children,
 }: {
-  session: AuthSession;
+  session?: AuthSession | null;
   children: React.ReactNode;
 }) {
+  const [sessionState, setSessionState] = useState<AuthSession | null>(
+    initialSession
+  );
+  const session: AuthSession = useMemo(
+    () =>
+      sessionState || {
+        userId: 'pending',
+        email: '',
+        name: 'Loading...',
+        role: 'Branch Operator',
+        assignedBranch: 'All Branches',
+        googleAuthenticated: false,
+        otpVerified: false,
+        authMode: 'password',
+      },
+    [sessionState]
+  );
+
   const [workspace, setWorkspace] = useState<PersistedWorkspace>(getInitialWorkspace);
   const workspaceRef = useRef<PersistedWorkspace>(workspace);
   workspaceRef.current = workspace;
@@ -213,13 +244,16 @@ export function GraceStoreProvider({
   const isAdmin =
     session.role === 'Super Admin' && session.assignedBranch === 'All Branches';
 
-  const actor: WorkspaceActor = {
-    userId: session.userId,
-    name: session.name,
-    role: session.role,
-    assignedBranch: session.assignedBranch,
-    isAdmin,
-  };
+  const actor: WorkspaceActor = useMemo(
+    () => ({
+      userId: session.userId,
+      name: session.name,
+      role: session.role,
+      assignedBranch: session.assignedBranch,
+      isAdmin,
+    }),
+    [session.userId, session.name, session.role, session.assignedBranch, isAdmin]
+  );
 
   const showToast = useCallback(
     (message: string, tone: 'success' | 'error' | 'info' = 'success') => {
@@ -260,6 +294,15 @@ export function GraceStoreProvider({
         `/api/cloud/workspace?sinceRevision=${currentRev}`,
         { cache: 'no-store' }
       );
+      if (res.status === 401) {
+        try {
+          window.sessionStorage.removeItem(SESSION_CACHE_KEY);
+        } catch {
+          // Ignore
+        }
+        window.location.replace('/login');
+        return;
+      }
       if (!res.ok) {
         setCloudSyncStatus('error');
         return;
@@ -268,15 +311,23 @@ export function GraceStoreProvider({
         ok?: boolean;
         unchanged?: boolean;
         revision?: number;
+        session?: AuthSession;
         workspace?: PersistedWorkspace;
       };
+      if (data.session) {
+        setSessionState(data.session);
+        try {
+          window.sessionStorage.setItem(
+            SESSION_CACHE_KEY,
+            JSON.stringify(data.session)
+          );
+        } catch {
+          // Ignore
+        }
+      }
       if (data.ok && !data.unchanged && data.workspace) {
         setWorkspace(data.workspace);
-        try {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data.workspace));
-        } catch {
-          // Ignore storage errors
-        }
+        scheduleLocalCacheWrite(STORAGE_KEY, data.workspace);
         void fetchLatestDrafts();
       }
       setCloudSyncStatus('synced');
@@ -286,14 +337,29 @@ export function GraceStoreProvider({
     }
   }, [fetchLatestDrafts]);
 
-  // Initial load from local cache (fast paint) + authoritative Supabase Cloud fetch + one-time merge of local leads
+  // Initial load from session/local cache (fast paint) + authoritative Supabase Cloud fetch
   useEffect(() => {
     let cancelled = false;
     let localParsed: Partial<PersistedWorkspace> | null = null;
+    let activeUserId = initialSession?.userId || '';
 
     try {
+      if (!activeUserId) {
+        const cachedSessRaw = window.sessionStorage.getItem(SESSION_CACHE_KEY);
+        if (cachedSessRaw) {
+          const parsedSess = JSON.parse(cachedSessRaw) as AuthSession;
+          if (parsedSess?.userId) {
+            setSessionState(parsedSess);
+            activeUserId = parsedSess.userId;
+            if (parsedSess.assignedBranch !== 'All Branches') {
+              setSelectedBranchState(parsedSess.assignedBranch);
+            }
+          }
+        }
+      }
+
       const prevUser = window.localStorage.getItem(SESSION_USER_KEY);
-      if (prevUser && prevUser !== session.userId) {
+      if (prevUser && activeUserId && prevUser !== activeUserId) {
         // Different user logged in on same browser: wipe previous user's local caches immediately
         window.localStorage.removeItem(STORAGE_KEY);
         window.localStorage.removeItem(CLOUD_MERGE_FLAG_KEY);
@@ -301,7 +367,9 @@ export function GraceStoreProvider({
         window.localStorage.removeItem(DRAFT_CACHE_KEYS.invoices);
         window.localStorage.removeItem(DRAFT_CACHE_KEYS.annexures);
       }
-      window.localStorage.setItem(SESSION_USER_KEY, session.userId);
+      if (activeUserId) {
+        window.localStorage.setItem(SESSION_USER_KEY, activeUserId);
+      }
 
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -325,6 +393,16 @@ export function GraceStoreProvider({
           fetch('/api/cloud/drafts', { cache: 'no-store' }),
         ]);
 
+        if (wsRes.status === 401) {
+          try {
+            window.sessionStorage.removeItem(SESSION_CACHE_KEY);
+          } catch {
+            // Ignore
+          }
+          if (!cancelled) window.location.replace('/login');
+          return;
+        }
+
         if (draftsRes.ok) {
           const dJson = (await draftsRes.json()) as {
             ok?: boolean;
@@ -345,11 +423,33 @@ export function GraceStoreProvider({
         }
         const wsJson = (await wsRes.json()) as {
           ok?: boolean;
+          session?: AuthSession;
           workspace?: PersistedWorkspace;
         };
         if (!wsJson.ok || !wsJson.workspace) {
           if (!cancelled) setCloudSyncStatus('error');
           return;
+        }
+
+        if (!cancelled && wsJson.session) {
+          setSessionState(wsJson.session);
+          try {
+            window.sessionStorage.setItem(
+              SESSION_CACHE_KEY,
+              JSON.stringify(wsJson.session)
+            );
+            const prevUser = window.localStorage.getItem(SESSION_USER_KEY);
+            if (prevUser && prevUser !== wsJson.session.userId) {
+              window.localStorage.removeItem(STORAGE_KEY);
+              window.localStorage.removeItem(CLOUD_MERGE_FLAG_KEY);
+              window.localStorage.removeItem(DRAFT_CACHE_KEYS.quotations);
+              window.localStorage.removeItem(DRAFT_CACHE_KEYS.invoices);
+              window.localStorage.removeItem(DRAFT_CACHE_KEYS.annexures);
+            }
+            window.localStorage.setItem(SESSION_USER_KEY, wsJson.session.userId);
+          } catch {
+            // Ignore
+          }
         }
 
         let cloudState = wsJson.workspace;
@@ -397,11 +497,7 @@ export function GraceStoreProvider({
 
         if (!cancelled) {
           setWorkspace(cloudState);
-          try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudState));
-          } catch {
-            // Ignore storage errors
-          }
+          scheduleLocalCacheWrite(STORAGE_KEY, cloudState);
           setCloudSyncStatus('synced');
           setLastSyncedAt(new Date().toISOString());
         }
@@ -414,12 +510,13 @@ export function GraceStoreProvider({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialSession]);
 
-  // Poll Supabase cloud workspace (8s fallback) + instant Realtime WebSocket + focus/visibility sync
+  // Poll Supabase cloud workspace (25s fallback) + instant Realtime WebSocket + focus/visibility sync
   useEffect(() => {
+    if (!sessionState) return;
     const unsubscribeRealtime = subscribeToCloudSyncPulse({
-      assignedBranch: session.assignedBranch,
+      assignedBranch: sessionState.assignedBranch,
       onWorkspacePulse: (ev) => {
         const currentRev = workspaceRef.current.revision || 0;
         if (!ev.revision || ev.revision > currentRev) {
@@ -433,7 +530,7 @@ export function GraceStoreProvider({
 
     const interval = setInterval(() => {
       void refreshCloudWorkspace();
-    }, 8000);
+    }, 25000);
 
     const onFocus = () => {
       void refreshCloudWorkspace();
@@ -452,7 +549,7 @@ export function GraceStoreProvider({
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [fetchLatestDrafts, refreshCloudWorkspace, session.assignedBranch]);
+  }, [fetchLatestDrafts, refreshCloudWorkspace, sessionState]);
 
   const setSelectedBranch = useCallback(
     (branch: BranchFilter) => {
@@ -496,11 +593,7 @@ export function GraceStoreProvider({
 
       // Optimistic local state update
       setWorkspace(localResult.state);
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(localResult.state));
-      } catch {
-        // Ignore
-      }
+      scheduleLocalCacheWrite(STORAGE_KEY, localResult.state);
 
       inFlightPushCountRef.current += 1;
       setCloudSyncStatus('syncing');
@@ -524,11 +617,7 @@ export function GraceStoreProvider({
             return;
           }
           setWorkspace(data.workspace);
-          try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data.workspace));
-          } catch {
-            // Ignore
-          }
+          scheduleLocalCacheWrite(STORAGE_KEY, data.workspace);
           setCloudSyncStatus('synced');
           setLastSyncedAt(new Date().toISOString());
         })
@@ -850,63 +939,111 @@ export function GraceStoreProvider({
     void refreshCloudWorkspace();
   }, [refreshCloudWorkspace]);
 
+  const contextValue = useMemo<GraceStoreContextValue>(
+    () => ({
+      session,
+      isAdmin,
+      cloudSyncStatus,
+      lastSyncedAt,
+      refreshCloudWorkspace,
+      branches: SEED_BRANCHES,
+      selectedBranch,
+      setSelectedBranch,
+      leads: workspace.leads,
+      projects: workspace.projects,
+      payments: workspace.payments,
+      marketingSpends: workspace.marketingSpends,
+      employees: workspace.employees,
+      inventoryItems: workspace.inventoryItems,
+      stockBalances: workspace.stockBalances,
+      stockMovements: workspace.stockMovements,
+      stockCounts: workspace.stockCounts,
+      rolePermissions: workspace.rolePermissions,
+      paymentRules: workspace.paymentRules,
+      activityLogs: workspace.activityLogs,
+      backups: workspace.backups,
+      notifications: workspace.notifications,
+      can,
+      showToast,
+      addLead,
+      updateLead,
+      deleteLead,
+      addFollowUp,
+      updateFollowUp,
+      deleteFollowUp,
+      updateLeadNotes,
+      updateProject,
+      createProjectFromLead,
+      updatePayment,
+      addPaymentReceipt,
+      deletePaymentReceipt,
+      updatePaymentRules,
+      addMarketingSpend,
+      addEmployee,
+      updateEmployee,
+      updateRolePermissions,
+      addInventoryItem,
+      recordStockMovement,
+      transferBranchStock,
+      recordStockCount,
+      createBackupSnapshot,
+      restoreBackupData,
+      importLeadsBatch,
+      markNotificationRead,
+      markAllNotificationsRead,
+      resetDemoWorkspace,
+    }),
+    [
+      session,
+      isAdmin,
+      cloudSyncStatus,
+      lastSyncedAt,
+      refreshCloudWorkspace,
+      selectedBranch,
+      setSelectedBranch,
+      workspace,
+      can,
+      showToast,
+      addLead,
+      updateLead,
+      deleteLead,
+      addFollowUp,
+      updateFollowUp,
+      deleteFollowUp,
+      updateLeadNotes,
+      updateProject,
+      createProjectFromLead,
+      updatePayment,
+      addPaymentReceipt,
+      deletePaymentReceipt,
+      updatePaymentRules,
+      addMarketingSpend,
+      addEmployee,
+      updateEmployee,
+      updateRolePermissions,
+      addInventoryItem,
+      recordStockMovement,
+      transferBranchStock,
+      recordStockCount,
+      createBackupSnapshot,
+      restoreBackupData,
+      importLeadsBatch,
+      markNotificationRead,
+      markAllNotificationsRead,
+      resetDemoWorkspace,
+    ]
+  );
+
   return (
-    <GraceStoreContext.Provider
-      value={{
-        session,
-        isAdmin,
-        cloudSyncStatus,
-        lastSyncedAt,
-        refreshCloudWorkspace,
-        branches: SEED_BRANCHES,
-        selectedBranch,
-        setSelectedBranch,
-        leads: workspace.leads,
-        projects: workspace.projects,
-        payments: workspace.payments,
-        marketingSpends: workspace.marketingSpends,
-        employees: workspace.employees,
-        inventoryItems: workspace.inventoryItems,
-        stockBalances: workspace.stockBalances,
-        stockMovements: workspace.stockMovements,
-        stockCounts: workspace.stockCounts,
-        rolePermissions: workspace.rolePermissions,
-        paymentRules: workspace.paymentRules,
-        activityLogs: workspace.activityLogs,
-        backups: workspace.backups,
-        notifications: workspace.notifications,
-        can,
-        showToast,
-        addLead,
-        updateLead,
-        deleteLead,
-        addFollowUp,
-        updateFollowUp,
-        deleteFollowUp,
-        updateLeadNotes,
-        updateProject,
-        createProjectFromLead,
-        updatePayment,
-        addPaymentReceipt,
-        deletePaymentReceipt,
-        updatePaymentRules,
-        addMarketingSpend,
-        addEmployee,
-        updateEmployee,
-        updateRolePermissions,
-        addInventoryItem,
-        recordStockMovement,
-        transferBranchStock,
-        recordStockCount,
-        createBackupSnapshot,
-        restoreBackupData,
-        importLeadsBatch,
-        markNotificationRead,
-        markAllNotificationsRead,
-        resetDemoWorkspace,
-      }}
-    >
-      {children}
+    <GraceStoreContext.Provider value={contextValue}>
+      {!sessionState ? (
+        <div className="min-h-screen bg-[#F7F9F6] flex flex-col items-center justify-center gap-3 text-xs text-neutral-700">
+          <div className="h-7 w-7 rounded-full border-2 border-[#17634B]/25 border-t-[#17634B] animate-spin" />
+          <span className="font-medium">Loading Grace Solar Tech workspace...</span>
+        </div>
+      ) : (
+        children
+      )}
 
       {/* Toast stack */}
       <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">
