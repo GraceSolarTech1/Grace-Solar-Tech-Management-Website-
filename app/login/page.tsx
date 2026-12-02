@@ -1,8 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertCircle, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+
+declare global {
+  interface Window {
+    __gracePreloadedBootstrap?: Promise<[Response, Response]>;
+  }
+}
 
 function LoginContent() {
   const router = useRouter();
@@ -14,6 +20,11 @@ function LoginContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Pre-warm serverless workspace lambda while user types credentials
+  useEffect(() => {
+    void fetch('/api/cloud/workspace', { method: 'HEAD' }).catch(() => undefined);
+  }, []);
 
   async function handleCredentialSignIn(e: React.FormEvent) {
     e.preventDefault();
@@ -75,6 +86,17 @@ function LoginContent() {
         nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
           ? nextParam
           : data.redirectTo || '/home';
+
+      // Start fetching workspace & drafts in parallel with route transition
+      try {
+        window.__gracePreloadedBootstrap = Promise.all([
+          fetch('/api/cloud/workspace', { cache: 'no-store' }),
+          fetch('/api/cloud/drafts', { cache: 'no-store' }),
+        ]);
+      } catch {
+        // Fallback to normal mount bootstrap
+      }
+
       router.push(safeNext);
     } catch {
       setErrorMessage('Unable to sign in right now. Please try again.');

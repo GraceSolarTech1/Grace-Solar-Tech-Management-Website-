@@ -388,10 +388,23 @@ export function GraceStoreProvider({
     async function bootstrapCloud() {
       try {
         setCloudSyncStatus('connecting');
-        const [wsRes, draftsRes] = await Promise.all([
-          fetch('/api/cloud/workspace', { cache: 'no-store' }),
-          fetch('/api/cloud/drafts', { cache: 'no-store' }),
-        ]);
+        const preloaded = (
+          window as unknown as {
+            __gracePreloadedBootstrap?: Promise<[Response, Response]>;
+          }
+        ).__gracePreloadedBootstrap;
+        if (preloaded) {
+          delete (
+            window as unknown as {
+              __gracePreloadedBootstrap?: Promise<[Response, Response]>;
+            }
+          ).__gracePreloadedBootstrap;
+        }
+        const [wsRes, draftsRes] = await (preloaded ||
+          Promise.all([
+            fetch('/api/cloud/workspace', { cache: 'no-store' }),
+            fetch('/api/cloud/drafts', { cache: 'no-store' }),
+          ]));
 
         if (wsRes.status === 401) {
           try {

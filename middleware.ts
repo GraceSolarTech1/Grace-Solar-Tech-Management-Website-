@@ -25,7 +25,11 @@ function isProtectedPath(pathname: string): boolean {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (!isProtectedPath(pathname) && pathname !== '/verify-otp') {
+  if (
+    pathname !== '/' &&
+    !isProtectedPath(pathname) &&
+    pathname !== '/verify-otp'
+  ) {
     return NextResponse.next();
   }
 
@@ -35,8 +39,8 @@ export async function middleware(request: NextRequest) {
     session && session.email && session.expiresAt > Date.now()
   );
 
-  // OTP flow is completely disabled — redirect away cleanly
-  if (pathname === '/verify-otp') {
+  // Instant Edge root redirect & retired OTP redirect
+  if (pathname === '/' || pathname === '/verify-otp') {
     return NextResponse.redirect(
       new URL(isAuthenticated ? '/home' : '/login', request.url)
     );
@@ -53,6 +57,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    '/',
     '/home/:path*',
     '/leads/:path*',
     '/projects/:path*',

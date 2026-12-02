@@ -1,15 +1,15 @@
 import { NextResponse } from 'next/server';
-import { authenticateWithPassword } from '@/lib/auth/accounts';
 import {
   AUTH_SESSION_COOKIE,
   DEMO_PREVIEW_COOKIE,
   OTP_CHALLENGE_COOKIE,
   OTP_SESSION_COOKIE,
-  signToken,
-} from '@/lib/auth/otp-crypto';
-import type { PasswordSessionPayload } from '@/lib/auth/edge-token';
+  authenticateWithPasswordEdge,
+  signSignedTokenEdge,
+  type PasswordSessionPayload,
+} from '@/lib/auth/edge-token';
 
-export const runtime = 'nodejs';
+export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
 const SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const account = authenticateWithPassword(email, password);
+  const account = await authenticateWithPasswordEdge(email, password);
   if (!account) {
     return NextResponse.json(
       { error: 'Invalid email address or password.' },
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     expiresAt: now + SESSION_DURATION_MS,
   };
 
-  const token = signToken(payload);
+  const token = await signSignedTokenEdge(payload);
   const isHttps =
     request.headers.get('x-forwarded-proto') === 'https' ||
     request.url.startsWith('https://');

@@ -2,17 +2,19 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import dynamic from 'next/dynamic';
 import { ModuleGuard } from '@/components/layout/AppShell';
 import { Badge, Card } from '@/components/common/ui';
+
+const SalesFunnelChart = dynamic(
+  () => import('@/components/home/SalesFunnelChart'),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-full w-full rounded-xl bg-gst-canvas animate-pulse" />
+    ),
+  }
+);
 import { useGraceStore } from '@/lib/repositories/grace-store';
 import { calculatePaymentBreakdown } from '@/lib/business-rules/payment-calculator';
 import { formatCompactINR, formatDateTime, formatINR } from '@/lib/utils';
@@ -465,34 +467,7 @@ function HomeDashboard() {
           </div>
 
           <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={funnelData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={isAdmin ? '#1E293B' : '#E5E7EB'} vertical={false} />
-                <XAxis
-                  dataKey="stage"
-                  tick={{ fill: isAdmin ? '#FFFFFF' : '#6B7280', fontSize: 11 }}
-                  axisLine={{ stroke: isAdmin ? '#1E293B' : '#E5E7EB' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  tick={{ fill: isAdmin ? '#FFFFFF' : '#6B7280', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  cursor={{ fill: isAdmin ? 'rgba(255, 255, 255, 0.08)' : 'rgba(21, 128, 61, 0.08)' }}
-                  contentStyle={{
-                    backgroundColor: isAdmin ? '#0F172A' : '#FFFFFF',
-                    borderRadius: 10,
-                    border: `1px solid ${isAdmin ? '#334155' : '#E5E7EB'}`,
-                    color: isAdmin ? '#FFFFFF' : '#111827',
-                    fontSize: 12,
-                  }}
-                />
-                <Bar dataKey="count" name="Leads" fill={isAdmin ? '#3B82F6' : '#15803D'} radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            <SalesFunnelChart data={funnelData} isAdmin={isAdmin} />
           </div>
         </Card>
 

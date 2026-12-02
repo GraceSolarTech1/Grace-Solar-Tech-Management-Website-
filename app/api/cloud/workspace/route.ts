@@ -26,6 +26,10 @@ function buildActor(session: NonNullable<Awaited<ReturnType<typeof getServerAuth
   };
 }
 
+export async function HEAD() {
+  return new NextResponse(null, { status: 204 });
+}
+
 export async function GET(request: Request) {
   const session = await getServerAuthSession();
   if (!session) {

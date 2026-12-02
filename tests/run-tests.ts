@@ -11,7 +11,11 @@ import {
   signToken,
   verifyToken,
 } from '../lib/auth/otp-crypto.ts';
-import { verifySignedTokenEdge } from '../lib/auth/edge-token.ts';
+import {
+  authenticateWithPasswordEdge,
+  signSignedTokenEdge,
+  verifySignedTokenEdge,
+} from '../lib/auth/edge-token.ts';
 import {
   authenticateWithPassword,
   resolveAuthorizedAccount,
@@ -507,6 +511,16 @@ async function run() {
   assert.equal(syncedLead.systemCapacityKw, 5.85);
   assert.equal(syncedLead.quoteOrderValue, syncedPay.projectValue);
   assert.ok(syncedPay.projectValue > 180000);
+
+  // 17. Edge runtime Web Crypto auth + token parity with Node verifyToken
+  const edgeUser = await authenticateWithPasswordEdge('gracehomeneeds@gmail.com', 'GraceAdmin@2026');
+  assert.equal(edgeUser?.userId, 'admin-gracehomeneeds');
+  assert.equal(await authenticateWithPasswordEdge('gracehomeneeds@gmail.com', 'bad-pass'), null);
+  const edgeSigned = await signSignedTokenEdge({ userId: edgeUser!.userId, role: edgeUser!.role });
+  const nodeRead = verifyToken<{ userId: string; role: string }>(edgeSigned);
+  const edgeRead = await verifySignedTokenEdge<{ userId: string; role: string }>(edgeSigned);
+  assert.equal(nodeRead?.userId, 'admin-gracehomeneeds');
+  assert.equal(edgeRead?.userId, 'admin-gracehomeneeds');
 
   console.log('All Grace Solar Tech core business, auth-crypto, permission, CSV, dataset, solar, GST, quotation, invoice, annexure & Excel tests passed.');
 }

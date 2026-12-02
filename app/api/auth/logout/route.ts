@@ -4,9 +4,9 @@ import {
   DEMO_PREVIEW_COOKIE,
   OTP_CHALLENGE_COOKIE,
   OTP_SESSION_COOKIE,
-} from '@/lib/auth/otp-crypto';
+} from '@/lib/auth/edge-token';
 
-export const runtime = 'nodejs';
+export const runtime = 'edge';
 export const dynamic = 'force-dynamic';
 
 export async function POST() {
