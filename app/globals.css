@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+:root {
+  /* Operator Mode: White & Green with Black Text */
+  --gst-canvas: #F9FAFB;
+  --gst-surface: #FFFFFF;
+  --gst-forest: #111827;
+  --gst-ink: #111827;
+  --gst-muted: #6B7280;
+  --gst-border: #E5E7EB;
+  --gst-light: #F3F4F6;
+  --gst-light-hover: #E5E7EB;
+  --gst-tint-border: #D1D5DB;
+  --gst-scroll-thumb: #D1D5DB;
+  --gst-scroll-hover: #9CA3AF;
+
+  --gst-primary: #16A34A;
+  --gst-deep: #15803D;
+  --gst-on-primary: #000000;
+  --gst-figure: #15803D;
+  --gst-accent-soft: #ECFDF5;
+  --gst-accent-border: #BBF7D0;
+  --gst-warning-text: #9A6A12;
+  --gst-error-text: #C84D4D;
+}
+
+[data-role-theme="admin"] {
+  /* Admin Mode: Dark Mode with Exclusive Blue Theme */
+  --gst-canvas: #070B14;
+  --gst-surface: #0F172A;
+  --gst-forest: #F8FAFC;
+  --gst-ink: #E2E8F0;
+  --gst-muted: #94A3B8;
+  --gst-border: #1E293B;
+  --gst-light: #162033;
+  --gst-light-hover: #1E293B;
+  --gst-tint-border: #334155;
+  --gst-scroll-thumb: #334155;
+  --gst-scroll-hover: #475569;
+
+  --gst-primary: #2563EB;
+  --gst-deep: #1D4ED8;
+  --gst-on-primary: #FFFFFF;
+  --gst-figure: #FFFFFF;
+  --gst-accent-soft: #172554;
+  --gst-accent-border: #1D4ED8;
+  --gst-warning-text: #FFFFFF;
+  --gst-error-text: #FFFFFF;
+}
+
+@theme inline {
+  --color-gst-canvas: var(--gst-canvas);
+  --color-gst-surface: var(--gst-surface);
+  --color-gst-forest: var(--gst-forest);
+  --color-gst-deep: var(--gst-deep);
+  --color-gst-primary: var(--gst-primary);
+  --color-gst-on-primary: var(--gst-on-primary);
+  --color-gst-figure: var(--gst-figure);
+  --color-gst-light: var(--gst-light);
+  --color-gst-light-hover: var(--gst-light-hover);
+  --color-gst-border: var(--gst-border);
+  --color-gst-tint-border: var(--gst-tint-border);
+  --color-gst-ink: var(--gst-ink);
+  --color-gst-muted: var(--gst-muted);
+  --color-gst-accent-soft: var(--gst-accent-soft);
+  --color-gst-accent-border: var(--gst-accent-border);
+  --color-gst-warning-text: var(--gst-warning-text);
+  --color-gst-error-text: var(--gst-error-text);
+
+  --color-forest: var(--gst-forest);
+  --color-deep-green: var(--gst-deep);
+  --color-primary: var(--gst-primary);
+  --color-light-green: var(--gst-light);
+  --color-surface: var(--gst-surface);
+  --color-canvas: var(--gst-canvas);
+  --color-border: var(--gst-border);
+  --color-ink: var(--gst-ink);
+  --color-muted: var(--gst-muted);
+  --color-warning: #E5A83B;
+  --color-error: #C84D4D;
+  --font-sans: "Inter", "Poppins", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--gst-canvas);
+    color: var(--gst-ink);
+    font-family: var(--gst-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    border-color: var(--gst-border);
+  }
+
+  select option {
+    background-color: var(--gst-surface);
+    color: var(--gst-ink);
+  }
+}
+
+/* Custom restrained scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--gst-canvas);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--gst-scroll-thumb);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gst-scroll-hover);
+}
